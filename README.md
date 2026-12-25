@@ -62,7 +62,7 @@ A lightweight HTTP session manager for Model Context Protocol (MCP) servers. Loa
 
 ### Configuration Format
 
-The `~/.mcp-on-demand/mcp-configs.json` file maps MCP names to their launch commands:
+The `~/.mcp-on-demand/mcp-configs.json` file maps MCP names to local stdio commands or remote Streamable HTTP endpoints:
 
 ```json
 {
@@ -73,7 +73,20 @@ The `~/.mcp-on-demand/mcp-configs.json` file maps MCP names to their launch comm
 }
 ```
 
-**Examples:**
+Remote MCP (Streamable HTTP):
+
+```json
+{
+  "remote-mcp": {
+    "type": "http",
+    "url": "https://example.com/mcp"
+  }
+}
+```
+
+For authenticated endpoints, add a `headers` object with the headers required by your server. Use HTTPS when sending credentials and keep the config file private. Redirects are rejected. Restart the session manager after changing its configuration.
+
+**Local examples:**
 
 Node.js MCP:
 ```json

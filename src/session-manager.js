@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createServer } from 'http';
 import { readFile, writeFile, mkdir, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
@@ -9,7 +10,7 @@ import { join } from 'path';
 const STATE_DIR = join(process.env.HOME || process.env.USERPROFILE, '.mcp-on-demand');
 const SESSION_FILE = join(STATE_DIR, 'session.json');
 const CONFIG_FILE = join(STATE_DIR, 'mcp-configs.json');
-const PORT = 9876;
+const PORT = Number(process.env.MCP_ON_DEMAND_PORT ?? 9876);
 
 await mkdir(STATE_DIR, { recursive: true });
 
@@ -40,13 +41,34 @@ async function startSession(mcpName, showTools = true) {
     return { error: `Unknown MCP: ${mcpName}` };
   }
 
+  let client;
   try {
-    const transport = new StdioClientTransport({
-      command: config.command,
-      args: config.args
-    });
+    let transport;
+    if (config.type === 'http') {
+      let url;
+      try {
+        url = new URL(config.url);
+      } catch {
+        throw new Error('HTTP MCP requires a valid url');
+      }
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+        throw new Error('HTTP MCP requires an http or https URL without embedded credentials');
+      }
+      const headers = new Headers(config.headers);
+      transport = new StreamableHTTPClientTransport(url, {
+        requestInit: { headers, redirect: 'error' }
+      });
+    } else {
+      if (config.type !== undefined && config.type !== 'stdio') {
+        throw new Error('MCP type must be stdio or http');
+      }
+      if (typeof config.command !== 'string' || !config.command.trim()) {
+        throw new Error('Stdio MCP requires a command');
+      }
+      transport = new StdioClientTransport({ command: config.command, args: config.args });
+    }
 
-    const client = new Client({
+    client = new Client({
       name: 'mcp-on-demand',
       version: '0.1.0'
     }, {
@@ -72,6 +94,7 @@ async function startSession(mcpName, showTools = true) {
 
     return result;
   } catch (err) {
+    await client?.close().catch(() => {});
     return { error: err.message };
   }
 }
@@ -234,10 +257,11 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', async () => {
-  console.log(`Session manager running on http://127.0.0.1:${PORT}`);
+  const { port } = server.address();
+  console.log(`Session manager running on http://127.0.0.1:${port}`);
 
   await writeFile(SESSION_FILE, JSON.stringify({
-    port: PORT,
+    port,
     pid: process.pid,
     started: new Date().toISOString()
   }));
